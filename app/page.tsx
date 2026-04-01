@@ -1,13 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { Film, ArrowRight, Sparkles, Zap, Star } from "lucide-react";
+import { Film, ArrowRight, Sparkles, Zap, Star, Search } from "lucide-react";
 import {
   TEMPLATE_REGISTRY,
   type TemplateDefinition,
 } from "@/lib/template-registry";
 import { cn } from "@/lib/utils";
+
+const CATEGORY_TAGS = ["All", "Kinetic", "Minimal", "Cinematic", "Social", "Chart", "Paper", "Typewriter"];
 
 function TemplateCard({
   template,
@@ -23,6 +25,9 @@ function TemplateCard({
   dimmed: boolean;
 }) {
   const { bgColor, textColor, accent } = template.defaultColors;
+  const aspectRatio = template.defaults.width / template.defaults.height;
+  // Cap at a reasonable height for cards — portrait gets taller, landscape shorter
+  const cardAspect = aspectRatio < 1 ? Math.max(aspectRatio, 0.55) : aspectRatio;
 
   return (
     <button
@@ -37,10 +42,10 @@ function TemplateCard({
           : "border-border hover:border-border/80",
       )}
     >
-      {/* Preview */}
+      {/* Preview — uses actual template aspect ratio */}
       <div
         className="relative w-full overflow-hidden"
-        style={{ backgroundColor: bgColor, aspectRatio: "9/14" }}
+        style={{ backgroundColor: bgColor, aspectRatio: cardAspect }}
       >
         {template.previewRenderer({ bgColor, textColor, accent })}
 
@@ -75,7 +80,7 @@ function TemplateCard({
             }}
           >
             <Sparkles className="w-2.5 h-2.5" />
-            {template.customControls.length} controls
+            {template.customControls.length}
           </div>
         )}
       </div>
@@ -83,14 +88,14 @@ function TemplateCard({
       {/* Info */}
       <div className="p-4 bg-card space-y-2">
         <div className="flex items-start justify-between gap-2">
-          <h3 className="font-bold text-base text-foreground leading-tight">
+          <h3 className="font-bold text-sm text-foreground leading-tight">
             {template.name}
           </h3>
           <span className="text-[9px] px-1.5 py-0.5 rounded bg-secondary text-muted-foreground font-mono-custom shrink-0">
             {template.defaults.width}×{template.defaults.height}
           </span>
         </div>
-        <p className="text-xs text-muted-foreground leading-relaxed">
+        <p className="text-xs text-muted-foreground leading-relaxed line-clamp-2">
           {template.description}
         </p>
         <div className="flex flex-wrap gap-1 pt-1">
@@ -112,11 +117,34 @@ export default function TemplateSelectPage() {
   const router = useRouter();
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [activeCategory, setActiveCategory] = useState("All");
+  const [searchQuery, setSearchQuery] = useState("");
 
   const handleSelect = (id: string) => {
     setSelectedId(id);
     setTimeout(() => router.push(`/editor/${id}`), 180);
   };
+
+  const filtered = useMemo(() => {
+    let list = TEMPLATE_REGISTRY;
+    if (activeCategory !== "All") {
+      list = list.filter((t) =>
+        t.tags.some((tag) =>
+          tag.toLowerCase().includes(activeCategory.toLowerCase())
+        )
+      );
+    }
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      list = list.filter(
+        (t) =>
+          t.name.toLowerCase().includes(q) ||
+          t.description.toLowerCase().includes(q) ||
+          t.tags.some((tag) => tag.toLowerCase().includes(q))
+      );
+    }
+    return list;
+  }, [activeCategory, searchQuery]);
 
   return (
     <div className="min-h-screen bg-background grain">
@@ -133,13 +161,13 @@ export default function TemplateSelectPage() {
             </span>
           </div>
           <span className="text-xs text-muted-foreground font-mono-custom">
-            {TEMPLATE_REGISTRY.length} templates available
+            {TEMPLATE_REGISTRY.length} templates
           </span>
         </div>
       </header>
 
       {/* Hero */}
-      <div className="max-w-screen-xl mx-auto px-6 pt-16 pb-10 text-center">
+      <div className="max-w-screen-xl mx-auto px-6 pt-14 pb-8 text-center">
         <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-primary/20 bg-primary/5 text-primary text-xs font-mono-custom mb-6">
           <Zap className="w-3 h-3" />
           Select a template to begin
@@ -151,24 +179,69 @@ export default function TemplateSelectPage() {
         </h1>
         <p className="text-sm md:text-base text-muted-foreground max-w-lg mx-auto leading-relaxed">
           Each template has unique animations and customization controls. Pick
-          one to open the editor.
+          one to open the editor and export your video.
         </p>
+      </div>
+
+      {/* Filters */}
+      <div className="max-w-screen-xl mx-auto px-6 pb-6 space-y-4">
+        {/* Search */}
+        <div className="relative max-w-sm mx-auto">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
+          <input
+            type="text"
+            placeholder="Search templates…"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="w-full pl-10 pr-4 py-2 text-sm rounded-xl border border-border bg-secondary/30 text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary/40 transition-all"
+          />
+        </div>
+
+        {/* Category tabs */}
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          {CATEGORY_TAGS.map((cat) => (
+            <button
+              key={cat}
+              onClick={() => setActiveCategory(cat)}
+              className={cn(
+                "px-3 py-1.5 rounded-full text-xs font-semibold transition-all border",
+                activeCategory === cat
+                  ? "bg-primary text-primary-foreground border-primary"
+                  : "border-border text-muted-foreground hover:border-primary/40 hover:text-foreground"
+              )}
+            >
+              {cat}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Grid */}
       <div className="max-w-screen-xl mx-auto px-6 pb-20">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
-          {TEMPLATE_REGISTRY.map((template) => (
-            <TemplateCard
-              key={template.id}
-              template={template}
-              isHovered={hoveredId === template.id}
-              onHover={setHoveredId}
-              onSelect={handleSelect}
-              dimmed={!!selectedId && selectedId !== template.id}
-            />
-          ))}
-        </div>
+        {filtered.length === 0 ? (
+          <div className="text-center py-20 space-y-3">
+            <p className="text-muted-foreground text-sm">No templates match your search.</p>
+            <button
+              onClick={() => { setSearchQuery(""); setActiveCategory("All"); }}
+              className="text-xs text-primary hover:underline"
+            >
+              Clear filters
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+            {filtered.map((template) => (
+              <TemplateCard
+                key={template.id}
+                template={template}
+                isHovered={hoveredId === template.id}
+                onHover={setHoveredId}
+                onSelect={handleSelect}
+                dimmed={!!selectedId && selectedId !== template.id}
+              />
+            ))}
+          </div>
+        )}
 
         {/* Add template hint */}
         <div className="mt-16 rounded-2xl border border-dashed border-border/60 p-8 text-center space-y-3">

@@ -1,7 +1,15 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { Play, Pause, Download, RefreshCw, Maximize2, X } from "lucide-react";
+import { useEffect, useRef, useState, useCallback } from "react";
+import {
+  Play,
+  Pause,
+  Download,
+  RefreshCw,
+  Maximize2,
+  X,
+  SkipBack,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { getTemplate } from "@/lib/template-registry";
@@ -21,60 +29,153 @@ interface VideoPreviewProps {
     textColor: string;
     width: number;
     height: number;
-    [key: string]: unknown; // all custom control values land here
+    [key: string]: unknown;
   };
 }
 
 // ─── Live animated preview ────────────────────────────────────────────────
-// Completely generic — delegates all rendering to the template's own
-// `previewAnimator`. No template-specific code lives here.
-const LivePreview: React.FC<{ config: VideoPreviewProps["config"] }> = ({
-  config,
-}) => {
+// Injects containerWidth/containerHeight into previewAnimator so templates
+// can scale their font sizes proportionally to match the actual render output.
+const LivePreview: React.FC<{
+  config: VideoPreviewProps["config"];
+  containerRef: React.RefObject<HTMLDivElement | null>;
+}> = ({ config, containerRef }) => {
   const [frame, setFrame] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(true);
+  const [containerSize, setContainerSize] = useState({ w: 220, h: 390 });
   const animRef = useRef<number | undefined>(undefined);
   const startRef = useRef<number | undefined>(undefined);
+  const pausedFrameRef = useRef<number>(0);
 
-  // Use the template's actual duration so the preview loop matches the real animation
-  const totalFrames = (config as Record<string, unknown>).durationInFrames as number | undefined ?? 150;
+  const totalFrames =
+    (config as Record<string, unknown>).durationInFrames as
+      | number
+      | undefined ?? 150;
 
+  // Measure the actual container so we can pass it to animators
   useEffect(() => {
-    const animate = (timestamp: number) => {
+    const el = containerRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver((entries) => {
+      const { width, height } = entries[0].contentRect;
+      if (width > 0 && height > 0) setContainerSize({ w: width, h: height });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [containerRef]);
+
+  // Reset animation when config changes (so frame counter stays in sync)
+  useEffect(() => {
+    startRef.current = undefined;
+    pausedFrameRef.current = 0;
+    setFrame(0);
+  }, [config.selectedTemplate, totalFrames]);
+
+  const animate = useCallback(
+    (timestamp: number) => {
+      if (!isPlaying) return;
       if (!startRef.current) startRef.current = timestamp;
       const elapsed = timestamp - startRef.current;
       const currentFrame = Math.floor((elapsed / 1000) * 30) % totalFrames;
       setFrame(currentFrame);
       animRef.current = requestAnimationFrame(animate);
-    };
-    animRef.current = requestAnimationFrame(animate);
+    },
+    [isPlaying, totalFrames]
+  );
+
+  useEffect(() => {
+    if (isPlaying) {
+      // Resume from paused frame position
+      const offsetMs = (pausedFrameRef.current / 30) * 1000;
+      startRef.current = performance.now() - offsetMs;
+      animRef.current = requestAnimationFrame(animate);
+    } else {
+      if (animRef.current) cancelAnimationFrame(animRef.current);
+      pausedFrameRef.current = frame;
+    }
     return () => {
       if (animRef.current) cancelAnimationFrame(animRef.current);
     };
-  }, [totalFrames]);
+  }, [isPlaying, animate]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // progress is normalized 0→1 over the full template duration
+  const handleScrub = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = parseInt(e.target.value);
+    setIsPlaying(false);
+    setFrame(f);
+    pausedFrameRef.current = f;
+  };
+
   const progress = frame / totalFrames;
   const template = getTemplate(config.selectedTemplate);
 
-  return (
-    <div
-      className="relative w-full h-full flex items-center justify-center overflow-hidden"
-      style={{ backgroundColor: config.bgColor }}
-    >
-      {template?.previewAnimator({ progress, props: config }) ?? (
-        <div
-          style={{ color: config.textColor, opacity: 0.4, fontSize: "12px" }}
-        >
-          {config.text || "Preview unavailable"}
-        </div>
-      )}
+  const durationSecs = (totalFrames / 30).toFixed(1);
+  const currentTimeSecs = (frame / 30).toFixed(1);
 
-      {/* Frame counter */}
+  return (
+    <div className="relative w-full h-full flex flex-col">
+      {/* Animated canvas */}
       <div
-        className="absolute bottom-2 right-2 text-[9px] font-mono"
-        style={{ color: config.textColor, opacity: 0.3 }}
+        className="relative flex-1 flex items-center justify-center overflow-hidden"
+        style={{ backgroundColor: config.bgColor }}
       >
-        {String(frame).padStart(3, "0")}
+        {template?.previewAnimator({
+          progress,
+          props: config,
+          containerWidth: containerSize.w,
+          containerHeight: containerSize.h,
+        }) ?? (
+          <div
+            style={{ color: config.textColor, opacity: 0.4, fontSize: "12px" }}
+          >
+            {config.text || "Preview unavailable"}
+          </div>
+        )}
+      </div>
+
+      {/* Timeline bar */}
+      <div className="absolute bottom-0 left-0 right-0 px-2 pb-1.5 pt-1 bg-gradient-to-t from-black/70 to-transparent">
+        <input
+          type="range"
+          min={0}
+          max={totalFrames - 1}
+          value={frame}
+          onChange={handleScrub}
+          className="w-full h-1 appearance-none cursor-pointer"
+          style={{
+            accentColor: String(config.textColor ?? "#ffffff"),
+          }}
+        />
+        <div className="flex items-center justify-between mt-0.5">
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => {
+                setIsPlaying(false);
+                setFrame(0);
+                pausedFrameRef.current = 0;
+                startRef.current = undefined;
+              }}
+              className="text-white/50 hover:text-white/90 transition-colors"
+            >
+              <SkipBack className="w-2.5 h-2.5" />
+            </button>
+            <button
+              onClick={() => setIsPlaying((p) => !p)}
+              className="text-white/70 hover:text-white/100 transition-colors"
+            >
+              {isPlaying ? (
+                <Pause className="w-2.5 h-2.5" />
+              ) : (
+                <Play className="w-2.5 h-2.5" />
+              )}
+            </button>
+          </div>
+          <span className="text-[8px] font-mono text-white/40 tabular-nums">
+            {currentTimeSecs}s / {durationSecs}s
+          </span>
+          <span className="text-[8px] font-mono text-white/25 tabular-nums">
+            f{String(frame).padStart(3, "0")}
+          </span>
+        </div>
       </div>
     </div>
   );
@@ -89,7 +190,7 @@ const PreviewShell: React.FC<{
   <div
     className={cn(
       "relative overflow-hidden rounded-xl border border-border/50 bg-black shadow-2xl shadow-black/50",
-      className,
+      className
     )}
     style={{ aspectRatio: `${config.width} / ${config.height}` }}
   >
@@ -141,7 +242,7 @@ const RenderingSpinner: React.FC<{
       >
         Rendering
       </p>
-      <p className="text-xs text-muted-foreground">Processing frames...</p>
+      <p className="text-xs text-muted-foreground">Processing frames…</p>
     </div>
   </>
 );
@@ -155,8 +256,17 @@ const MaximizeModal: React.FC<{
   showLive: boolean;
   renderedFormat: ExportFormat;
   onClose: () => void;
-}> = ({ config, videoUrl, isRendering, renderProgress, showLive, renderedFormat, onClose }) => {
+}> = ({
+  config,
+  videoUrl,
+  isRendering,
+  renderProgress,
+  showLive,
+  renderedFormat,
+  onClose,
+}) => {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
   const [isPlaying, setIsPlaying] = useState(true);
   const ratio = config.width / config.height;
 
@@ -209,11 +319,14 @@ const MaximizeModal: React.FC<{
       </div>
 
       <div
+        ref={containerRef}
         style={modalContentStyle}
         className="relative overflow-hidden rounded-2xl border border-white/10 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        {showLive && !isRendering && <LivePreview config={config} />}
+        {showLive && !isRendering && (
+          <LivePreview config={config} containerRef={containerRef} />
+        )}
 
         {isRendering && (
           <div
@@ -227,7 +340,6 @@ const MaximizeModal: React.FC<{
         {videoUrl && !showLive && (
           <>
             {isGif ? (
-              /* GIF — browsers can't play GIFs in <video>, use <img> */
               <img
                 src={videoUrl}
                 alt="Rendered GIF"
@@ -265,13 +377,13 @@ const MaximizeModal: React.FC<{
         )}
 
         {showLive && !isRendering && (
-          <div className="absolute top-3 left-3 flex items-center gap-1.5 bg-black/50 rounded-full px-2.5 py-1">
+          <div className="absolute top-3 left-3 flex items-center gap-1.5 bg-black/50 rounded-full px-2.5 py-1 z-10">
             <div
-              className="w-1.5 h-1.5 rounded-full pulse-dot"
+              className="w-1.5 h-1.5 rounded-full animate-pulse"
               style={{ backgroundColor: "#ef4444" }}
             />
             <span className="text-[9px] font-mono text-white/70 uppercase tracking-wider">
-              Preview
+              Live
             </span>
           </div>
         )}
@@ -294,6 +406,7 @@ export const VideoPreview: React.FC<VideoPreviewProps> = ({
   config,
 }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [showLive, setShowLive] = useState(true);
   const [isMaximized, setIsMaximized] = useState(false);
@@ -321,27 +434,23 @@ export const VideoPreview: React.FC<VideoPreviewProps> = ({
     const safeName = rawName.endsWith(`.${ext}`)
       ? rawName
       : rawName.replace(/\.[^.]*$/, "") + `.${ext}`;
-    // Android WebViews heavily struggle with synthetic a.click() downloads.
-    // Navigating the top-level window to an endpoint with Content-Disposition: attachment
-    // ensures the WebView's DownloadListener intercepts the request properly.
     const downloadUrl = `${window.location.origin}/api/download/${encodeURIComponent(safeName)}`;
     window.location.href = downloadUrl;
   };
 
   return (
     <>
-      <div className="space-y-4">
+      <div className="space-y-3">
         <div
           className={cn(
             "relative mx-auto group",
-            isPortrait ? "max-w-[220px]" : "w-full",
+            isPortrait ? "max-w-[240px]" : "w-full"
           )}
-          style={{ maxHeight: isPortrait ? "460px" : undefined }}
         >
           <PreviewShell config={config}>
             {showLive && !isRendering && (
-              <div className="absolute inset-0">
-                <LivePreview config={config} />
+              <div className="absolute inset-0" ref={containerRef}>
+                <LivePreview config={config} containerRef={containerRef} />
               </div>
             )}
 
@@ -360,7 +469,6 @@ export const VideoPreview: React.FC<VideoPreviewProps> = ({
             {videoUrl && !showLive && (
               <>
                 {isGif ? (
-                  /* GIF preview — <img> loops the animation natively */
                   <img
                     src={videoUrl}
                     alt="Rendered GIF"
@@ -398,13 +506,13 @@ export const VideoPreview: React.FC<VideoPreviewProps> = ({
             )}
 
             {showLive && !isRendering && (
-              <div className="absolute top-2 left-2 flex items-center gap-1.5 bg-black/50 rounded-full px-2 py-1">
+              <div className="absolute top-2 left-2 flex items-center gap-1.5 bg-black/50 rounded-full px-2 py-1 z-10">
                 <div
-                  className="w-1.5 h-1.5 rounded-full pulse-dot"
+                  className="w-1.5 h-1.5 rounded-full animate-pulse"
                   style={{ backgroundColor: "#ef4444" }}
                 />
                 <span className="text-[9px] font-mono text-white/70 uppercase tracking-wider">
-                  Preview
+                  Live
                 </span>
               </div>
             )}
@@ -421,7 +529,8 @@ export const VideoPreview: React.FC<VideoPreviewProps> = ({
           </PreviewShell>
         </div>
 
-        {videoUrl && (
+        {/* Action buttons */}
+        {videoUrl ? (
           <div className="flex flex-col gap-2">
             <Button
               className="w-full gap-2 h-10 font-semibold"
@@ -441,10 +550,16 @@ export const VideoPreview: React.FC<VideoPreviewProps> = ({
               }}
             >
               <RefreshCw className="w-3 h-3" />
-              New Preview
+              Back to Live Preview
             </Button>
           </div>
-        )}
+        ) : !isRendering ? (
+          <p className="text-center text-[10px] text-muted-foreground font-mono">
+            {config.width}×{config.height} ·{" "}
+            {((config as Record<string, unknown>).durationInFrames as number ?? 150) / 30}s ·{" "}
+            {config.selectedTemplate.replace(/([A-Z])/g, " $1").trim()}
+          </p>
+        ) : null}
 
         <div className="grid grid-cols-3 gap-2">
           {[

@@ -9,7 +9,7 @@ import {
   Loader2,
   ChevronRight,
   Eye,
-  Zap,
+  Settings2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { VideoPreview } from "@/components/VideoPreview";
@@ -48,8 +48,9 @@ export default function EditorPage() {
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [videoFilename, setVideoFilename] = useState<string | null>(null);
   const [renderedFormat, setRenderedFormat] = useState<ExportFormat>("mp4");
+  // Mobile: "editor" shows the left panel, "preview" shows the right panel
   const [activePanel, setActivePanel] = useState<"editor" | "preview">(
-    "editor",
+    "editor"
   );
 
   useEffect(() => {
@@ -86,9 +87,9 @@ export default function EditorPage() {
     try {
       const payload = {
         templateId,
-        ...inputProps,         // text, bgColor, textColor + ALL custom props
-        ...exportSettings,     // width, height, durationInFrames
-        format: exportFormat,  // "mp4" | "gif"
+        ...inputProps,
+        ...exportSettings,
+        format: exportFormat,
       };
 
       const res = await fetch("/api/render", {
@@ -112,10 +113,12 @@ export default function EditorPage() {
         setVideoFilename(data.filename ?? null);
         setRenderedFormat(fmt);
         setIsRendering(false);
+        // Switch to preview panel on mobile so user can see the result
+        setActivePanel("preview");
         toast.success(
           fmt === "gif"
-            ? "Your GIF is ready to download."
-            : "Your MP4 is ready to download.",
+            ? "GIF ready — tap Download to save."
+            : "MP4 ready — tap Download to save."
         );
       }, 400);
     } catch (err) {
@@ -124,11 +127,6 @@ export default function EditorPage() {
       setRenderProgress(0);
       toast.error(err instanceof Error ? err.message : "Unknown error");
     }
-  };
-
-  const handleMobileGenerate = () => {
-    setActivePanel("preview");
-    handleGenerate();
   };
 
   if (!template) {
@@ -152,9 +150,10 @@ export default function EditorPage() {
 
   return (
     <div className="min-h-screen bg-background grain flex flex-col">
-      {/* Header */}
+      {/* ── Header ─────────────────────────────────────────────────────── */}
       <header className="sticky top-0 z-50 border-b border-border/60 bg-background/80 backdrop-blur-xl shrink-0">
         <div className="max-w-screen-2xl mx-auto px-4 h-14 flex items-center gap-3">
+          {/* Back */}
           <button
             onClick={() => router.push("/")}
             className="flex items-center gap-1.5 text-muted-foreground hover:text-foreground transition-colors text-xs shrink-0"
@@ -165,6 +164,7 @@ export default function EditorPage() {
 
           <div className="w-px h-4 bg-border" />
 
+          {/* Logo */}
           <div className="flex items-center gap-2">
             <div className="w-6 h-6 rounded bg-primary flex items-center justify-center">
               <Film className="w-3.5 h-3.5 text-primary-foreground" />
@@ -176,60 +176,83 @@ export default function EditorPage() {
 
           <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <ChevronRight className="w-3 h-3" />
-            <span className="font-semibold text-foreground">
-              {template.name}
-            </span>
+            <span className="font-semibold text-foreground">{template.name}</span>
           </div>
 
-          {/* Format selector */}
-          <div className="hidden md:flex items-center gap-1 bg-secondary/50 rounded-lg p-1 ml-auto">
-            {(["mp4", "gif"] as ExportFormat[]).map((fmt) => (
+          {/* Desktop controls */}
+          <div className="hidden md:flex items-center gap-2 ml-auto">
+            {/* Format selector */}
+            <div className="flex items-center gap-1 bg-secondary/50 rounded-lg p-1">
+              {(["mp4", "gif"] as ExportFormat[]).map((fmt) => (
+                <button
+                  key={fmt}
+                  onClick={() => setExportFormat(fmt)}
+                  disabled={isRendering}
+                  className={cn(
+                    "px-3 py-1 rounded-md text-xs font-semibold uppercase tracking-wider transition-all",
+                    exportFormat === fmt
+                      ? "bg-background text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  {fmt}
+                </button>
+              ))}
+            </div>
+
+            <Button
+              onClick={handleGenerate}
+              disabled={isRendering}
+              size="sm"
+              className="gap-2 text-xs h-9 px-4 font-bold animated-border"
+            >
+              {isRendering ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  {Math.round(renderProgress)}%
+                </>
+              ) : (
+                <>
+                  <Wand2 className="w-3.5 h-3.5" />
+                  Generate {exportFormat.toUpperCase()}
+                </>
+              )}
+            </Button>
+          </div>
+
+          {/* Mobile tab switcher */}
+          <div className="flex md:hidden items-center gap-1 ml-auto bg-secondary/50 rounded-lg p-1">
+            {(["editor", "preview"] as const).map((panel) => (
               <button
-                key={fmt}
-                onClick={() => setExportFormat(fmt)}
-                disabled={isRendering}
+                key={panel}
+                onClick={() => setActivePanel(panel)}
                 className={cn(
-                  "px-3 py-1 rounded-md text-xs font-semibold uppercase tracking-wider transition-all",
-                  exportFormat === fmt
+                  "flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold capitalize transition-all",
+                  activePanel === panel
                     ? "bg-background text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground",
+                    : "text-muted-foreground"
                 )}
               >
-                {fmt}
+                {panel === "editor" ? (
+                  <Settings2 className="w-3 h-3" />
+                ) : (
+                  <Eye className="w-3 h-3" />
+                )}
+                {panel}
               </button>
             ))}
           </div>
-
-          {/* Desktop generate */}
-          <Button
-            onClick={handleGenerate}
-            disabled={isRendering}
-            size="sm"
-            className="gap-2 text-xs h-9 px-4 font-semibold hidden md:flex"
-          >
-            {isRendering ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                Rendering {Math.round(renderProgress)}%
-              </>
-            ) : (
-              <>
-                <Zap className="w-3.5 h-3.5" />
-                Generate {exportFormat.toUpperCase()}
-              </>
-            )}
-          </Button>
         </div>
       </header>
 
-      {/* Body */}
-      <div className="flex-1 max-w-screen-2xl mx-auto w-full px-4 py-6">
-        <div className="flex gap-6">
-          {/* Editor column */}
+      {/* ── Body ───────────────────────────────────────────────────────── */}
+      <div className="flex-1 max-w-screen-2xl mx-auto w-full px-4 py-5">
+        <div className="flex gap-5">
+          {/* ── Editor column ───────────────────────────────────────── */}
           <div
             className={cn(
-              "w-full md:w-[360px] shrink-0 space-y-4",
-              activePanel === "editor" ? "block" : "hidden md:block",
+              "w-full md:w-[360px] shrink-0 space-y-3",
+              activePanel === "editor" ? "block" : "hidden md:block"
             )}
           >
             <DynamicEditorPanel
@@ -242,47 +265,50 @@ export default function EditorPage() {
               }
             />
 
-            {/* Mobile format selector */}
-            <div className="flex md:hidden items-center gap-1 bg-secondary/50 rounded-lg p-1">
-              <span className="text-xs text-muted-foreground px-2">Format:</span>
-              {(["mp4", "gif"] as ExportFormat[]).map((fmt) => (
-                <button
-                  key={fmt}
-                  onClick={() => setExportFormat(fmt)}
-                  disabled={isRendering}
-                  className={cn(
-                    "flex-1 py-1.5 rounded-md text-xs font-semibold uppercase tracking-wider transition-all",
-                    exportFormat === fmt
-                      ? "bg-background text-foreground shadow-sm"
-                      : "text-muted-foreground",
-                  )}
-                >
-                  {fmt}
-                </button>
-              ))}
+            {/* Mobile: format + generate */}
+            <div className="md:hidden space-y-2">
+              <div className="flex items-center gap-1 bg-secondary/50 rounded-lg p-1">
+                <span className="text-xs text-muted-foreground px-2">
+                  Format:
+                </span>
+                {(["mp4", "gif"] as ExportFormat[]).map((fmt) => (
+                  <button
+                    key={fmt}
+                    onClick={() => setExportFormat(fmt)}
+                    disabled={isRendering}
+                    className={cn(
+                      "flex-1 py-1.5 rounded-md text-xs font-semibold uppercase tracking-wider transition-all",
+                      exportFormat === fmt
+                        ? "bg-background text-foreground shadow-sm"
+                        : "text-muted-foreground"
+                    )}
+                  >
+                    {fmt}
+                  </button>
+                ))}
+              </div>
+
+              <Button
+                onClick={handleGenerate}
+                disabled={isRendering}
+                size="lg"
+                className="w-full gap-2 font-bold h-12 animated-border"
+              >
+                {isRendering ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Rendering… {Math.round(renderProgress)}%
+                  </>
+                ) : (
+                  <>
+                    <Wand2 className="w-4 h-4" />
+                    Generate {exportFormat.toUpperCase()}
+                  </>
+                )}
+              </Button>
             </div>
 
-            {/* Mobile generate */}
-            <Button
-              onClick={handleMobileGenerate}
-              disabled={isRendering}
-              size="lg"
-              className="w-full gap-2 font-bold h-12 md:hidden"
-            >
-              {isRendering ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  Rendering {Math.round(renderProgress)}%
-                </>
-              ) : (
-                <>
-                  <Wand2 className="w-4 h-4" />
-                  Generate {exportFormat.toUpperCase()}
-                </>
-              )}
-            </Button>
-
-            {/* Desktop generate */}
+            {/* Desktop generate button below panel */}
             <Button
               onClick={handleGenerate}
               disabled={isRendering}
@@ -292,7 +318,7 @@ export default function EditorPage() {
               {isRendering ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  Rendering... {Math.round(renderProgress)}%
+                  Rendering… {Math.round(renderProgress)}%
                 </>
               ) : (
                 <>
@@ -304,18 +330,24 @@ export default function EditorPage() {
             </Button>
           </div>
 
-          {/* Preview column */}
+          {/* ── Preview column ──────────────────────────────────────── */}
           <div
             className={cn(
               "flex-1 min-w-0",
-              activePanel === "preview" ? "block" : "hidden md:block",
+              activePanel === "preview" ? "block" : "hidden md:block"
             )}
           >
             <div className="rounded-xl border border-border bg-card p-5 sticky top-20">
-              <div className="flex items-center gap-2 mb-4">
-                <Eye className="w-4 h-4 text-muted-foreground" />
-                <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                  Preview
+              <div className="flex items-center justify-between gap-2 mb-4">
+                <div className="flex items-center gap-2">
+                  <Eye className="w-4 h-4 text-muted-foreground" />
+                  <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                    Preview
+                  </span>
+                </div>
+                <span className="text-[10px] font-mono text-muted-foreground">
+                  {exportSettings.width}×{exportSettings.height} ·{" "}
+                  {(exportSettings.durationInFrames / 30).toFixed(1)}s
                 </span>
               </div>
               <VideoPreview

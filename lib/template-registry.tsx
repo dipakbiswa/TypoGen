@@ -90,13 +90,20 @@ export type PreviewRenderer = (props: {
 
 // ─── Live preview animator — drives the animated canvas in VideoPreview ────
 //
-//  progress  : 0 → 1, loops every ~5s (150 frames @ 30fps)
-//  props     : all inputProps merged with width/height — fully typed as unknown
-//              so each animator casts what it needs
+//  progress       : 0 → 1, loops every ~5s (150 frames @ 30fps)
+//  props          : all inputProps merged with width/height — fully typed as unknown
+//                   so each animator casts what it needs
+//  containerWidth : actual pixel width of the preview DOM element
+//  containerHeight: actual pixel height of the preview DOM element
+//
+//  Use containerWidth / props.width (render width) as a scale factor so that
+//  font sizes calculated in render pixels map correctly to preview pixels.
 //
 export type PreviewAnimator = (opts: {
   progress: number;
   props: Record<string, unknown>;
+  containerWidth: number;
+  containerHeight: number;
 }) => React.ReactNode;
 
 // ─── Full template definition ───────────────────────────────────────────────
@@ -178,7 +185,7 @@ export const TEMPLATE_REGISTRY: TemplateDefinition[] = [
       },
     ],
 
-    previewAnimator: ({ progress, props }) => {
+    previewAnimator: ({ progress, props, containerWidth, containerHeight }) => {
       const text = String(props.text || "Your text here");
       const textColor = String(props.textColor ?? "#ffffff");
       const accentLineColor = String(props.accentLineColor ?? textColor);
@@ -190,9 +197,16 @@ export const TEMPLATE_REGISTRY: TemplateDefinition[] = [
       const textTransform = String(props.textTransform ?? "uppercase") as React.CSSProperties["textTransform"];
       const lineHeight = Number(props.lineHeight ?? 1.2);
 
+      // Scale factor: maps render-space px → preview-space px
+      const rw = Number(props.width) || 1080;
+      const scale = containerWidth / rw;
+      const baseFontPx = 72 * sizeMult * scale;
+      const quoteMarkPx = 220 * scale;
+
       const fi = (s: number, e: number) => fadeIn(progress, s, e);
       const textOpacity = fi(25, 60);
       const textY = (1 - fi(25, 60)) * 20;
+      const lineW = fi(5, 35) * (containerWidth * 0.45);
 
       return (
         <>
@@ -203,7 +217,7 @@ export const TEMPLATE_REGISTRY: TemplateDefinition[] = [
                 top: "8%",
                 left: "50%",
                 transform: "translateX(-50%)",
-                fontSize: "clamp(24px, 8vw, 48px)",
+                fontSize: `${quoteMarkPx}px`,
                 fontWeight: 900,
                 color: accentLineColor,
                 opacity: fi(0, 20) * 0.15,
@@ -219,7 +233,7 @@ export const TEMPLATE_REGISTRY: TemplateDefinition[] = [
               top: "20%",
               left: "50%",
               transform: "translateX(-50%)",
-              width: `${fi(5, 35) * 60}px`,
+              width: `${lineW}px`,
               height: "1px",
               backgroundColor: accentLineColor,
               opacity: 0.5,
@@ -235,7 +249,7 @@ export const TEMPLATE_REGISTRY: TemplateDefinition[] = [
           >
             <div
               style={{
-                fontSize: `clamp(${10 * sizeMult}px, ${4 * sizeMult}vw, ${20 * sizeMult}px)`,
+                fontSize: `${baseFontPx}px`,
                 fontWeight,
                 fontFamily,
                 color: textColor,
@@ -253,7 +267,7 @@ export const TEMPLATE_REGISTRY: TemplateDefinition[] = [
               bottom: "20%",
               left: "50%",
               transform: "translateX(-50%)",
-              width: `${fi(5, 35) * 60}px`,
+              width: `${lineW}px`,
               height: "1px",
               backgroundColor: accentLineColor,
               opacity: 0.5,
@@ -324,7 +338,7 @@ export const TEMPLATE_REGISTRY: TemplateDefinition[] = [
       },
     ],
 
-    previewAnimator: ({ progress, props }) => {
+    previewAnimator: ({ progress, props, containerWidth }) => {
       const text = String(props.text || "Your text here");
       const textColor = String(props.textColor ?? "#eeff41");
       const animationStyle = String(props.animationStyle ?? "pop");
@@ -335,6 +349,10 @@ export const TEMPLATE_REGISTRY: TemplateDefinition[] = [
       const letterSpacing = String(Number(props.letterSpacing ?? -0.03)) + "em";
       const textTransform = String(props.textTransform ?? "uppercase") as React.CSSProperties["textTransform"];
       const lineHeight = Number(props.lineHeight ?? 1.15);
+
+      const rw = Number(props.width) || 1080;
+      const scale = containerWidth / rw;
+      const baseFontPx = 80 * sizeMult * scale;
 
       const fi = (s: number, e: number) => fadeIn(progress, s, e);
       const textOpacity = fi(25, 60);
@@ -354,13 +372,13 @@ export const TEMPLATE_REGISTRY: TemplateDefinition[] = [
                 position: "absolute",
                 inset: 0,
                 backgroundImage: `linear-gradient(${textColor}08 1px, transparent 1px), linear-gradient(90deg, ${textColor}08 1px, transparent 1px)`,
-                backgroundSize: "20px 20px",
+                backgroundSize: `${20 * scale}px ${20 * scale}px`,
               }}
             />
           )}
           <div
             style={{
-              fontSize: `clamp(${12 * sizeMult}px, ${5 * sizeMult}vw, ${22 * sizeMult}px)`,
+              fontSize: `${baseFontPx}px`,
               fontWeight,
               fontFamily,
               color: textColor,
@@ -459,12 +477,20 @@ export const TEMPLATE_REGISTRY: TemplateDefinition[] = [
       },
     ],
 
-    previewAnimator: ({ progress, props }) => {
+    previewAnimator: ({ progress, props, containerWidth }) => {
       const text = String(props.text || "Your text here");
       const textColor = String(props.textColor ?? "#ff6b35");
       const glowIntensity = Number(props.glowIntensity ?? 60) / 100;
       const barColor = String(props.barColor ?? "#000000");
       const subtitle = String(props.subtitle ?? "");
+      const sizeMult = Number(props.fontSize ?? 1);
+      const fontFamily = FONT_MAP[String(props.fontFace ?? "helvetica")] ?? FONT_MAP.helvetica;
+      const fontWeight = String(props.fontWeight ?? "900");
+
+      const rw = Number(props.width) || 1080;
+      const scale = containerWidth / rw;
+      const mainFontPx = 72 * sizeMult * scale;
+      const subFontPx = 28 * scale;
 
       const fi = (s: number, e: number) => fadeIn(progress, s, e);
       const textOpacity = fi(25, 60);
@@ -472,6 +498,7 @@ export const TEMPLATE_REGISTRY: TemplateDefinition[] = [
       const glowHex = Math.round(glowIntensity * 153)
         .toString(16)
         .padStart(2, "0");
+      const lineW = fi(5, 25) * (containerWidth * 0.3);
 
       return (
         <>
@@ -508,7 +535,7 @@ export const TEMPLATE_REGISTRY: TemplateDefinition[] = [
           >
             <div
               style={{
-                width: `${fi(5, 25) * 40}px`,
+                width: `${lineW}px`,
                 height: "2px",
                 backgroundColor: textColor,
                 margin: "0 auto 12px",
@@ -517,13 +544,14 @@ export const TEMPLATE_REGISTRY: TemplateDefinition[] = [
             />
             <div
               style={{
-                fontSize: "clamp(12px, 4vw, 20px)",
-                fontWeight: 900,
+                fontSize: `${mainFontPx}px`,
+                fontWeight,
+                fontFamily,
                 color: textColor,
                 textTransform: "uppercase",
                 letterSpacing: "-0.5px",
                 lineHeight: 1.2,
-                textShadow: `0 0 ${20 * glowIntensity}px ${textColor}${glowHex}`,
+                textShadow: `0 0 ${20 * glowIntensity * scale * 5}px ${textColor}${glowHex}`,
               }}
             >
               {text}
@@ -532,7 +560,7 @@ export const TEMPLATE_REGISTRY: TemplateDefinition[] = [
               <div
                 style={{
                   marginTop: "10px",
-                  fontSize: "clamp(8px, 2vw, 11px)",
+                  fontSize: `${subFontPx}px`,
                   color: textColor,
                   letterSpacing: "3px",
                   opacity: fi(40, 70) * 0.7,
@@ -544,7 +572,7 @@ export const TEMPLATE_REGISTRY: TemplateDefinition[] = [
             )}
             <div
               style={{
-                width: `${fi(5, 25) * 40}px`,
+                width: `${lineW}px`,
                 height: "2px",
                 backgroundColor: textColor,
                 margin: "12px auto 0",
@@ -646,7 +674,8 @@ export const TEMPLATE_REGISTRY: TemplateDefinition[] = [
       },
     ],
 
-    previewAnimator: ({ progress, props }) => {
+    previewAnimator: ({ progress, props, containerWidth }) => {
+      void containerWidth; // PaperCutOut is geometry-based, no text sizing needed
       const text = String(props.text || "Your text here");
       const textColor = String(props.textColor ?? "#ffffff");
       const paperColor = String(props.paperColor ?? "#f5f0e8");
@@ -802,7 +831,7 @@ export const TEMPLATE_REGISTRY: TemplateDefinition[] = [
               textAlign: "center",
               color: textColor,
               fontWeight: 900,
-              fontSize: "clamp(12px, 4vw, 20px)",
+              fontSize: `${50 * containerWidth / (Number(props.width) || 1080)}px`,
               textTransform: "uppercase",
               letterSpacing: "-0.5px",
               opacity: fi(55, 80),
@@ -947,7 +976,7 @@ export const TEMPLATE_REGISTRY: TemplateDefinition[] = [
       },
     ],
 
-    previewAnimator: ({ progress, props }) => {
+    previewAnimator: ({ progress, props, containerWidth }) => {
       const text = String(props.text || "Your text here");
       const textColor = String(props.textColor ?? "#e6edf3");
       const cursorColor = String(props.cursorColor ?? "#60a5fa");
@@ -1015,7 +1044,7 @@ export const TEMPLATE_REGISTRY: TemplateDefinition[] = [
               style={{
                 color: textColor,
                 fontFamily: fontFamilyMap[fontStyle],
-                fontSize: "clamp(12px, 4vw, 18px)",
+                fontSize: `${60 * containerWidth / (Number(props.width) || 1080)}px`,
                 fontWeight: 700,
                 textAlign: "center",
                 padding: "0 16px",
@@ -1466,7 +1495,7 @@ export const TEMPLATE_REGISTRY: TemplateDefinition[] = [
     ],
 
     // ── previewAnimator ────────────────────────────────────────────────
-    previewAnimator: ({ progress, props }) => {
+    previewAnimator: ({ progress, props, containerWidth }) => {
       const text = String(props.text || "S&P 500 Monthly Performance");
       const textColor = String(props.textColor ?? "#f0f0f8");
       const defaultBarColor = String(props.defaultBarColor ?? "#7c3aed");
@@ -1561,7 +1590,7 @@ export const TEMPLATE_REGISTRY: TemplateDefinition[] = [
           >
             <div
               style={{
-                fontSize: "clamp(9px, 3vw, 14px)",
+                fontSize: `${50 * containerWidth / (Number(props.width) || 1080)}px`,
                 fontWeight: 900,
                 color: textColor,
                 letterSpacing: "-0.5px",
@@ -1573,7 +1602,7 @@ export const TEMPLATE_REGISTRY: TemplateDefinition[] = [
             </div>
             <div
               style={{
-                fontSize: "clamp(5px, 1.8vw, 8px)",
+                fontSize: `${28 * containerWidth / (Number(props.width) || 1080)}px`,
                 color: textColor,
                 opacity: fi(12, 28) * 0.45,
                 letterSpacing: "3px",
@@ -1671,7 +1700,7 @@ export const TEMPLATE_REGISTRY: TemplateDefinition[] = [
                       position: "absolute",
                       bottom: 0,
                       transform: "translateY(12px)",
-                      fontSize: "clamp(3.5px, 1.2vw, 5.5px)",
+                      fontSize: `${18 * containerWidth / (Number(props.width) || 1080)}px`,
                       color: textColor,
                       opacity: 0.45,
                       whiteSpace: "nowrap",
@@ -1871,7 +1900,7 @@ export const TEMPLATE_REGISTRY: TemplateDefinition[] = [
     ],
 
     // ── Live preview animator ───────────────────────────────────────────────
-    previewAnimator: ({ progress, props }) => {
+    previewAnimator: ({ progress, props, containerWidth }) => {
       const channelName = String(props.channelName ?? "Veritasium");
       const channelDescription = String(
         props.channelDescription ??
@@ -2329,7 +2358,7 @@ export const TEMPLATE_REGISTRY: TemplateDefinition[] = [
     ],
 
     // ── Live preview animator ─────────────────────────────────────────────────
-    previewAnimator: ({ progress, props }) => {
+    previewAnimator: ({ progress, props, containerWidth }) => {
       const username = String(props.username ?? "natgeo");
       const displayName = String(props.displayName ?? "National Geographic");
       const bio = String(
